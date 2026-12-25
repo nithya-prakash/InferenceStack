@@ -29,6 +29,8 @@ Produced on 2026-10-09 by the scripts in the last column. The test split is MVTe
 | Gateway tests (real engine + PostgreSQL) | 41/41 pass | 18 unit (13 Kotlin) + 23 integration (9 Kotlin) | `gateway/run-tests.sh` |
 | dbt build/tests; marts vs hand-computed values | 44/44 pass; 6/6 marts match | 16-row fixture | `analytics/scripts/verify.sh` |
 | Compose end-to-end | passed | full stack | `scripts/e2e.sh` |
+| Static analysis (CodeQL, default code-scanning queries) | 0 alerts | Java/Kotlin (26 + 5 files, real Maven build, 76 queries), C++ (58), Python (43), workflows (17) | `.github/workflows/security.yml` |
+| Dependency, Dockerfile and secret scan (Trivy 0.77, HIGH/CRITICAL) | 50 findings before, 6 after; the 6 left need Spring Boot 4 | gateway `pom.xml`, `model/requirements.txt`, 4 Dockerfiles | same |
 
 Latency in ms (mean / median / p95 / p99), 300 timed calls after 30 warm-up, 1 thread, single run ([method](benchmarks/README.md), `benchmarks/bench.py`):
 
@@ -120,14 +122,25 @@ Stack: Python 3.12 / PyTorch 2.14.1 / ONNX 1.23.2; C++17 / ONNX Runtime 1.31.0 /
 | dbt staging + 6 marts, traffic generator, Streamlit dashboard | implemented, tested (fixture), run on simulated traffic |
 | 15-category evaluation | implemented (Python only; only `bottle` is served) |
 | Docker Compose stack, end-to-end script | implemented, run locally |
+| Security workflow: CodeQL and Trivy on every push, pull request and weekly | implemented, both run locally with the same versions; first GitHub run pending |
 | GitHub Actions | implemented; all 5 jobs passed on GitHub's x86_64 runners (run 37943194993, commit c0468aa) |
+
+## Security scanning
+
+`.github/workflows/security.yml` runs on every push, pull request and weekly, because new CVEs are published without any code change.
+
+- **CodeQL** analyses Java and Kotlin (compiled with Maven, which Kotlin needs), C++, Python and the workflows, and uploads alerts to GitHub's Security tab.
+- **Trivy** checks the gateway's Maven dependencies, `model/requirements.txt`, the Dockerfiles and the files for secrets. Its full report goes to the Security tab. A second run fails the job on any HIGH or CRITICAL finding that is not in `.trivyignore.yaml`, where each entry has a reason and an expiry date.
+
+The first scan found 50 HIGH or CRITICAL findings and no CodeQL alerts. Fixed: Tomcat 10.1.55 → 10.1.63, Jackson 2.21.4 → 2.21.10 and pgjdbc 42.7.11 → 42.7.15 (pinned in `gateway/pom.xml`, all 41 gateway tests pass); Pillow 12.3.0 → 13.0.0 (parity test unchanged, 5.15e-05); the dbt and dashboard images now run as a non-root user (dbt 44/44, dashboard test passes). The 6 left are listed under Limitations.
 
 ## Limitations
 
 - Served model covers one category; its test set is 83 images and its threshold uses 42 calibration images. Other categories are weaker (see Results); clean lab images only.
-- Single-run benchmarks on one arm64 laptop; no x86_64 benchmarks. No load test, decoder fuzzing or image scanning.
+- Single-run benchmarks on one arm64 laptop; no x86_64 benchmarks. No load test or decoder fuzzing. Trivy scans dependency files and Dockerfiles, not the built images.
 - Gateway: API keys are bearer secrets and there is no TLS; rate limit and cache are per instance and reset on restart; a cache can serve old results after a model swap the gateway has not seen (until TTL); a failed telemetry insert loses that row.
 - Analytics: marts are full-refresh; traffic is simulated (real MVTec images replayed, no real users); the dashboard has no auth and Compose uses one database user.
+- Six known Spring CVEs remain (Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines; fixes exist only in Spring Boot 4 / Spring 7). They show in GitHub's Security tab; the CI gate skips them via `.trivyignore.yaml` until 2027-03-31, then fails again.
 - No hosted demo. Running in containers does not make this production-ready.
 
 ## Repository layout
