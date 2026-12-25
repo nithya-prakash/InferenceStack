@@ -1,12 +1,12 @@
 # Analytics: PostgreSQL + dbt + Streamlit
 
-**Layers.** Raw: `public.request_log`, created and owned by the gateway's Flyway migration (`gateway/src/main/resources/db/migration/V1__request_log.sql`: primary key, UNIQUE request_id, CHECK constraints, `timestamptz`, indexes on `received_at` and `(api_key_id, received_at)`). There is deliberately no second copy of that migration here: one schema, one owner. Derived: dbt writes `analytics_staging` (views) and `analytics` (mart tables) and never modifies the raw table.
+**Layers.** Raw: `public.request_log`, created and owned by the gateway's Flyway migrations (`gateway/src/main/resources/db/migration/`; `V2__request_log_endpoint.sql` adds `endpoint`; `V1__request_log.sql`: primary key, UNIQUE request_id, CHECK constraints, `timestamptz`, indexes on `received_at` and `(api_key_id, received_at)`). Staging keeps only `/api/v1/predict` rows: `/api/v1/usage` calls are logged too, but they are not predictions. There is deliberately no second copy of the migrations here: one schema, one owner. Derived: dbt writes `analytics_staging` (views) and `analytics` (mart tables) and never modifies the raw table.
 
 ## Verify (hand-computed cases; Docker only)
 ```bash
 analytics/scripts/verify.sh
 ```
-Starts PostgreSQL 16, applies the migration, loads `tests/fixture.sql` (15 rows, including one written with a +02 offset), runs `dbt build` (staging + 6 marts + tests = 44 nodes) with a **non-UTC session time zone** (`PGTZ=America/New_York`), diffs every mart against `tests/expected.txt` (values computed by hand before running dbt, using the metric definitions below), then runs the dashboard headlessly (Streamlit `AppTest`) against the marts.
+Starts PostgreSQL 16, applies the migrations, loads `tests/fixture.sql` (16 rows, including one written with a +02 offset and one `/api/v1/usage` call that staging must leave out), runs `dbt build` (staging + 6 marts + tests = 44 nodes) with a **non-UTC session time zone** (`PGTZ=America/New_York`), diffs every mart against `tests/expected.txt` (values computed by hand before running dbt, using the metric definitions below), then runs the dashboard headlessly (Streamlit `AppTest`) against the marts.
 
 ## Run against the real stack
 ```bash

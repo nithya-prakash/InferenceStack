@@ -12,7 +12,7 @@
 
 - **One owner per transformation:** resize in a Python utility; the engine only validates and decodes a 224x224 PNG; normalization and scoring live in the ONNX graph.
 - **Engine:** fail-fast startup (a failed model load never reports ready), header-level PNG validation, 1 MiB limit, thread-safe shared session.
-- **Gateway:** hashed API keys (constant-time compare), per-key rate limit, cache keyed on model version + image hash, timeouts mapped to 502/504, best-effort telemetry without keys or image bytes.
+- **Gateway:** hashed API keys (constant-time compare), per-key rate limit, cache keyed on model version + image hash, timeouts mapped to 502/504, best-effort telemetry without keys or image bytes, and a per-key usage endpoint written in Kotlin.
 - **Measured:** the benchmark exposed a ~40 ms server stall (fixed) and showed C++ is not faster than Python ORT for the model itself.
 
 ## Results
@@ -26,8 +26,8 @@ Produced on 2026-10-09 by the scripts in the last column. The test split is MVTe
 | AUROC over all 15 categories (Python only) | mean **0.886**, lowest 0.724 (pill) | 1,725 images | `model/evaluate_all.py`, [per-category table](docs/CATEGORY_RESULTS.md) |
 | ONNX vs PyTorch, max abs difference | 5.15e-05 (tolerance rtol 1e-4, atol 1e-3) | 6 synthetic images | `model/test_parity.py` |
 | C++ engine tests | 25/25 pass | 25 cases | `engine/Dockerfile --target test` |
-| Gateway tests (real engine + PostgreSQL) | 19/19 pass | 5 unit + 14 integration | `gateway/run-tests.sh` |
-| dbt build/tests; marts vs hand-computed values | 44/44 pass; 6/6 marts match | 15-row fixture | `analytics/scripts/verify.sh` |
+| Gateway tests (real engine + PostgreSQL) | 41/41 pass | 18 unit (13 Kotlin) + 23 integration (9 Kotlin) | `gateway/run-tests.sh` |
+| dbt build/tests; marts vs hand-computed values | 44/44 pass; 6/6 marts match | 16-row fixture | `analytics/scripts/verify.sh` |
 | Compose end-to-end | passed | full stack | `scripts/e2e.sh` |
 
 Latency in ms (mean / median / p95 / p99), 300 timed calls after 30 warm-up, 1 thread, single run ([method](benchmarks/README.md), `benchmarks/bench.py`):
@@ -84,19 +84,20 @@ flowchart LR
 ```
 </details>
 
-Stack: Python 3.12 / PyTorch 2.14.1 / ONNX 1.23.2; C++17 / ONNX Runtime 1.31.0 / cpp-httplib 0.18.3 / GoogleTest 1.15.2; Java 21 / Spring Boot 3.5.16 / Bucket4j 8.17.0 / Caffeine / Flyway; PostgreSQL 16 / dbt-postgres 1.11.0 / Streamlit 1.65.0; Docker Compose, GitHub Actions. Model: PaDiM-style detector (frozen ResNet18 features + per-position Gaussian statistics), details in [model/MODEL_CARD.md](model/MODEL_CARD.md).
+Stack: Python 3.12 / PyTorch 2.14.1 / ONNX 1.23.2; C++17 / ONNX Runtime 1.31.0 / cpp-httplib 0.18.3 / GoogleTest 1.15.2; Java 21 / Kotlin 1.9.25 / Spring Boot 3.5.16 / Bucket4j 8.17.0 / Caffeine / Flyway; PostgreSQL 16 / dbt-postgres 1.11.0 / Streamlit 1.65.0; Docker Compose, GitHub Actions. Model: PaDiM-style detector (frozen ResNet18 features + per-position Gaussian statistics), details in [model/MODEL_CARD.md](model/MODEL_CARD.md).
 
 ## Usage
 
 | Flow | Command / endpoint |
 |---|---|
 | Predict | `POST /api/v1/predict`, header `X-API-Key`, `Content-Type: image/png`, body = 224x224 8-bit RGB PNG (max 1 MiB) -> `{request_id, anomaly_score, is_anomalous, threshold, model_version, cached, engine_inference_ms}` |
+| Own usage | `GET /api/v1/usage?hours=24` (1 to 168), header `X-API-Key` -> the calling key's request counts, cache hit rate, errors by code, p50/p95 latency; written in Kotlin, details in [gateway/README.md](gateway/README.md) |
 | Prepare your own image | `python model/prepare_image.py in.jpg out.png` (needs Pillow) |
 | Health | gateway `GET /health/live`, `GET /health/ready` (engine + database); engine `GET /health` |
 | Errors | `{"request_id","error":{"code","message"}}` with 400, 401, 413, 415, 422, 429, 502, 504 (table in [gateway/README.md](gateway/README.md)) |
 | Fill the dashboard | `python3 analytics/scripts/generate_traffic.py --requests 150 --mix success=60,cache_hit=30,invalid=10 --key "$GATEWAY_API_KEY"`, then `docker compose run --rm dbt build`. To replay real images: `python analytics/scripts/prepare_replay_images.py` (needs `data/mvtec/bottle`), then add `--image-dir data/replay` (each real image is sent once; once all are used, repeats are served from the cache) |
 | Metrics | six dbt marts: volume, latency percentiles, error rate, per-key daily requests, cache hit rate, outcomes; definitions in [analytics/README.md](analytics/README.md) |
-| Database | table `request_log` (Flyway `V1__request_log.sql`); no keys, headers or image bytes stored |
+| Database | table `request_log` (Flyway `V1__request_log.sql`, `V2__request_log_endpoint.sql`); no keys, headers or image bytes stored |
 
 ## Evaluation method
 
@@ -115,6 +116,7 @@ Stack: Python 3.12 / PyTorch 2.14.1 / ONNX 1.23.2; C++17 / ONNX Runtime 1.31.0 /
 | C++ `/health` and `/predict`, PNG validation, fail-fast load | implemented, tested |
 | Hashed API keys, per-key rate limit, cache with model-version invalidation | implemented, tested |
 | Timeouts, error mapping, request ids, PostgreSQL telemetry | implemented, tested |
+| Per-key usage endpoint in Kotlin (`GET /api/v1/usage`) | implemented, tested, run on the Compose stack |
 | dbt staging + 6 marts, traffic generator, Streamlit dashboard | implemented, tested (fixture), run on simulated traffic |
 | 15-category evaluation | implemented (Python only; only `bottle` is served) |
 | Docker Compose stack, end-to-end script | implemented, run locally |
@@ -133,7 +135,7 @@ Stack: Python 3.12 / PyTorch 2.14.1 / ONNX 1.23.2; C++17 / ONNX Runtime 1.31.0 /
 ```
 model/       scorer (padim.py), build_model.py, prepare_image.py, test_parity.py, MODEL_CARD.md, artifacts/ (ONNX + metadata), test_data/ (synthetic PNGs, reference.json)
 engine/      C++17 engine: src/, include/, tests/ (GoogleTest), third_party/ (stb), CMakeLists.txt, Dockerfile
-gateway/     Spring Boot gateway: auth, ratelimit, cache, engine client, telemetry, web; tests; Flyway migration; run-tests.sh
+gateway/     Spring Boot gateway: auth, ratelimit, cache, engine client, telemetry, web (Java); usage endpoint (Kotlin); tests; Flyway migrations; run-tests.sh
 analytics/   dbt_project/ (staging, marts, tests), dashboard/ (Streamlit), scripts/ (verify.sh, generate_traffic.py), tests/ (fixture, expected values)
 benchmarks/  bench.py and measured results
 scripts/     init-env.sh, e2e.sh
