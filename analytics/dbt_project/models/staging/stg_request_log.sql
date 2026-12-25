@@ -1,4 +1,4 @@
--- One row per request, typed and with UTC time buckets. No deduplication on purpose: request_id is UNIQUE in the
+-- One row per prediction request (/api/v1/predict; /api/v1/usage calls are left out), typed and with UTC time buckets. No deduplication on purpose: request_id is UNIQUE in the
 -- raw table and tested; a duplicate should fail loudly instead of being silently dropped.
 select
     request_id,
@@ -17,3 +17,4 @@ select
     anomaly_score,
     is_anomalous
 from {{ source('gateway', 'request_log') }}
+where endpoint = '/api/v1/predict'

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies analytics against hand-computed expectations. Usage (repo root): analytics/scripts/verify.sh
-# Starts a throwaway PostgreSQL 16, applies the gateway's migration, loads tests/fixture.sql, runs `dbt build`
+# Starts a throwaway PostgreSQL 16, applies the gateway's migrations, loads tests/fixture.sql, runs `dbt build`
 # (all models + tests) with a NON-UTC session time zone, compares every mart with tests/expected.txt, then
 # runs the dashboard headlessly (Streamlit AppTest) against the marts.
 set -euo pipefail
@@ -14,7 +14,7 @@ docker build -q -t is-dashboard analytics/dashboard >/dev/null
 docker run -d --name $PG --network $NET -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=inferencestack postgres:16 >/dev/null
 for i in $(seq 1 30); do docker exec $PG pg_isready -U postgres -q && break; sleep 1; done; sleep 2
 psql_() { docker exec -i $PG psql -U postgres -d inferencestack -v ON_ERROR_STOP=1 -q "$@"; }
-psql_ < gateway/src/main/resources/db/migration/V1__request_log.sql
+for m in gateway/src/main/resources/db/migration/V*__*.sql; do psql_ < "$m"; done   # V1, V2, ... (fine below V10)
 psql_ < analytics/tests/fixture.sql
 ENVS=(-e DB_HOST=$PG -e DB_USER=postgres -e DB_PASSWORD=pw -e DB_NAME=inferencestack -e PGTZ=America/New_York)
 docker run --rm --network $NET "${ENVS[@]}" is-dbt build

@@ -9,6 +9,7 @@ public class RequestInfo {
 
     public final UUID requestId = UUID.randomUUID();
     public final long startNanos = System.nanoTime();
+    public String endpoint;      // request path, at most 100 characters, no query string
     public String apiKeyId;
     public boolean cacheHit;
     public Double engineMs;
@@ -24,6 +25,8 @@ public class RequestInfo {
 
     static RequestInfo attachTo(HttpServletRequest req) {
         RequestInfo info = new RequestInfo();
+        String path = req.getRequestURI();
+        info.endpoint = path.length() <= 100 ? path : path.substring(0, 100);
         req.setAttribute(ATTRIBUTE, info);
         return info;
     }

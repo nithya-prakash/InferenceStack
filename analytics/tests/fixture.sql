@@ -15,3 +15,6 @@ INSERT INTO request_log (request_id, received_at, api_key_id, http_status, outco
 ('00000000-0000-0000-0000-000000000013', '2026-01-02 00:10:00+00', 'client-a', 200, 'success', NULL, FALSE, 200, 198, 'fixture-v1', 1000, 10.0, FALSE),
 ('00000000-0000-0000-0000-000000000014', '2026-01-02 00:20:00+00', 'client-a', 200, 'success', NULL, FALSE, 300, 298, 'fixture-v1', 1000, 10.0, FALSE),
 ('00000000-0000-0000-0000-000000000015', '2026-01-02 00:30:00+00', 'client-b', 200, 'success', NULL, FALSE, 400, 398, 'fixture-v1', 1000, 10.0, FALSE);
+-- A /api/v1/usage call in the 10:00 hour. Staging must leave it out; if it did not, every 2026-01-01 mart would change.
+INSERT INTO request_log (request_id, received_at, api_key_id, http_status, outcome, error_category, cache_hit, gateway_latency_ms, engine_latency_ms, model_version, image_bytes, anomaly_score, is_anomalous, endpoint) VALUES
+('00000000-0000-0000-0000-000000000016', '2026-01-01 10:05:00+00', 'client-a', 200, 'success', NULL, FALSE, 0.8, NULL, NULL, NULL, NULL, NULL, '/api/v1/usage');
