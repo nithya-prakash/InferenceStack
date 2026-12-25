@@ -3,5 +3,8 @@ FROM python:3.12-slim
 RUN pip install --no-cache-dir dbt-postgres==1.11.0
 WORKDIR /dbt
 COPY . .
+# dbt writes target/ and logs/ here, so the non-root user owns the folder.
+RUN useradd --create-home --uid 10001 dbt && chown -R dbt /dbt
+USER dbt
 ENV DBT_PROFILES_DIR=/dbt DBT_SEND_ANONYMOUS_USAGE_STATS=false
 ENTRYPOINT ["dbt"]

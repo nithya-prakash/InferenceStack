@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
       - run: |
           python3 -m venv .venv
-          .venv/bin/pip install -q numpy==2.5.3 onnxruntime==1.31.0 pillow==12.3.0
+          .venv/bin/pip install -q numpy==2.5.3 onnxruntime==1.31.0 pillow==13.0.0
           .venv/bin/python model/test_parity.py
   engine:
     name: C++ engine (build + GoogleTest in Docker)
