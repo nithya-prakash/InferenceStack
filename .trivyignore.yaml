@@ -1,0 +1,28 @@
+# Known findings that cannot be fixed without a major upgrade. Each one expires, so the
+# Security workflow fails again on that date unless the upgrade is done or the entry is renewed.
+# They still appear in GitHub's Security tab: only the CI gate ignores them.
+vulnerabilities:
+  - id: CVE-2026-59414
+    paths: ["gateway/pom.xml"]
+    statement: "Fixed only in Spring Framework 7 / Spring Boot 4; Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines. Needs the Spring Boot 4 migration."
+    expired_at: 2027-03-31
+  - id: CVE-2026-59282
+    paths: ["gateway/pom.xml"]
+    statement: "Fixed only in Spring Framework 7 / Spring Boot 4; Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines. Needs the Spring Boot 4 migration."
+    expired_at: 2027-03-31
+  - id: CVE-2026-47889
+    paths: ["gateway/pom.xml"]
+    statement: "Fixed only in Spring Framework 7 / Spring Boot 4; Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines. Needs the Spring Boot 4 migration."
+    expired_at: 2027-03-31
+  - id: CVE-2026-47884
+    paths: ["gateway/pom.xml"]
+    statement: "Fixed only in Spring Framework 7 / Spring Boot 4; Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines. Needs the Spring Boot 4 migration."
+    expired_at: 2027-03-31
+  - id: CVE-2026-47890
+    paths: ["gateway/pom.xml"]
+    statement: "Fixed only in Spring Framework 7 / Spring Boot 4; Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines. Needs the Spring Boot 4 migration."
+    expired_at: 2027-03-31
+  - id: CVE-2026-59313
+    paths: ["gateway/pom.xml"]
+    statement: "Fixed only in Spring Framework 7 / Spring Boot 4; Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines. Needs the Spring Boot 4 migration."
+    expired_at: 2027-03-31
