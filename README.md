@@ -1,5 +1,7 @@
 # InferenceStack
 
+**Why it exists:** A trained model only helps a factory once it answers quickly and reliably behind a secured API, and its results can be analysed later. InferenceStack builds that whole path for a visual defect check.
+
 **Serve an industrial anomaly-detection model through a C++17 ONNX Runtime engine, a Java 21 Spring Boot gateway and PostgreSQL/dbt analytics, runnable with one Docker Compose command.** Model parity is tested against the PyTorch reference, with integration tests covering the serving stack end to end.
 
 [![CI](https://github.com/nithya-prakash/InferenceStack/actions/workflows/ci.yml/badge.svg)](https://github.com/nithya-prakash/InferenceStack/actions/workflows/ci.yml) ![Python 3.12](https://img.shields.io/badge/Python-3.12-blue) ![Code: MIT](https://img.shields.io/badge/code-MIT-green) ![Model: non-commercial](https://img.shields.io/badge/model-non--commercial-orange)
