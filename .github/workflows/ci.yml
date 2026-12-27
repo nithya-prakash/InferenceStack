@@ -40,4 +40,10 @@ jobs:
     needs: [model, engine, gateway, analytics]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - run: |
+          python3 -m venv .venv-load
+          .venv-load/bin/pip install -q -r benchmarks/requirements-load.txt
+          .venv-load/bin/python -m pytest -q benchmarks
       - run: scripts/e2e.sh
+        env:
+          LOAD_SMOKE_PYTHON: .venv-load/bin/python

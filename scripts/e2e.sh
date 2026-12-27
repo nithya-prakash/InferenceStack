@@ -32,4 +32,12 @@ $DC run --rm dbt build 2>&1 | grep -E "Done\.|ERROR|FAIL" | sed 's/\x1b\[[0-9;]*
 N=$($DC exec -T postgres psql -U inferencestack -d inferencestack -tAc "select sum(requests) from analytics.mart_error_rate")
 echo "requests in mart_error_rate: $N (expected 7: 6 predictions + 1 rejected)"; test "$N" = 7
 curl -fs localhost:8501/_stcore/health >/dev/null && echo "dashboard healthy"
+
+# 3. Optional load smoke test (CI sets LOAD_SMOKE_PYTHON to a Python with locust): 10 s, 2 users, every request
+#    must succeed. Kept small so the local key's 600 requests per minute are not reached.
+if [ -n "${LOAD_SMOKE_PYTHON:-}" ]; then
+  "$LOAD_SMOKE_PYTHON" -m locust -f benchmarks/locustfile.py --headless -H http://localhost:8080 \
+    -u 2 -r 2 -t 10s --only-summary --loglevel WARNING UncachedUser
+  echo "load smoke test passed"
+fi
 echo "E2E PASSED"
