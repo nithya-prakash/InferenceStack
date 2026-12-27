@@ -45,11 +45,21 @@ Latency in ms (mean / median / p95 / p99), 300 timed calls after 30 warm-up, 1 t
 
 Engine throughput 16.9 req/s (1 client), 51.5 req/s (4 clients); RSS about 54 MB idle, 97 MB after load.
 
+Gateway under load (locust, 60 s per row, closed loop, engine + gateway + PostgreSQL in Docker, single run; [method and limits](benchmarks/README.md#load-test-gateway)):
+
+| Scenario | Users | Requests/s | p50 / p95 / p99 (ms) | Failed | Logged to PostgreSQL |
+|---|---|---|---|---|---|
+| Cached (6 repeated images) | 1 / 4 / 16 / 32 | 1,082 / 1,995 / 2,736 / 1,991 | 1/1/2, 2/3/4, 4/9/22, 9/38/99 | 0 | every request |
+| Uncached (each request new) | 1 / 4 | 19.3 / 38.9 | 45/82/150, 99/130/160 | 0 | every request |
+| Uncached | 16 / 32 | 38.2 / 41.0 | 200/480/5000, 210/5000/5100 | 71 / 298 (504 engine timeout) | every request |
+
+The engine is the limit at about 40 requests/s. Past that, requests queue until the gateway's 5 s engine timeout and fail as 504: there is no queue limit that would reject early with 503.
+
 **Honest reading**
 - **Strong:** the full path is tested end to end and every number is reproducible with the listed commands. `bottle` is one of the better categories.
 - **Weak:** accuracy varies a lot by category (pill 0.724, screw 0.757, hazelnut 0.777); the conservative threshold rule gives low recall on many (cable 0.000, pill 0.064); the `bottle` threshold comes from 42 images.
 - **Cannot prove:** 83 images with 20 good ones do not show a true false-positive rate of 0. Parity tests show ONNX equals PyTorch, not that either is accurate. C++ is **not** faster than Python ORT for inference (58.8 vs 58.1 ms).
-- **Not measured:** benchmarks on x86_64 hardware and gateway throughput under load.
+- **Not measured:** benchmarks on x86_64 hardware; a load test from a separate client machine.
 
 ## Quickstart
 
@@ -139,7 +149,7 @@ The first scan found 50 HIGH or CRITICAL findings and no CodeQL alerts. Fixed: T
 ## Limitations
 
 - Served model covers one category; its test set is 83 images and its threshold uses 42 calibration images. Other categories are weaker (see Results); clean lab images only.
-- Single-run benchmarks on one arm64 laptop; no x86_64 benchmarks. No load test or decoder fuzzing. Trivy scans dependency files and Dockerfiles, not the built images.
+- Single-run benchmarks on one arm64 laptop; no x86_64 benchmarks. The load test runs client and server on the same laptop. No decoder fuzzing. Trivy scans dependency files and Dockerfiles, not the built images.
 - Gateway: API keys are bearer secrets and there is no TLS; rate limit and cache are per instance and reset on restart; a cache can serve old results after a model swap the gateway has not seen (until TTL); a failed telemetry insert loses that row.
 - Analytics: marts are full-refresh; traffic is simulated (real MVTec images replayed, no real users); the dashboard has no auth and Compose uses one database user.
 - Six known Spring CVEs remain (Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines; fixes exist only in Spring Boot 4 / Spring 7). They show in GitHub's Security tab; the CI gate skips them via `.trivyignore.yaml` until 2027-03-31, then fails again.
@@ -152,7 +162,7 @@ model/       scorer (padim.py), build_model.py, prepare_image.py, test_parity.py
 engine/      C++17 engine: src/, include/, tests/ (GoogleTest), third_party/ (stb), CMakeLists.txt, Dockerfile
 gateway/     Spring Boot gateway: auth, ratelimit, cache, engine client, telemetry, web (Java); usage endpoint (Kotlin); tests; Flyway migrations; run-tests.sh
 analytics/   dbt_project/ (staging, marts, tests), dashboard/ (Streamlit), scripts/ (verify.sh, generate_traffic.py), tests/ (fixture, expected values)
-benchmarks/  bench.py and measured results
+benchmarks/  bench.py, the locust load test and measured results
 scripts/     init-env.sh, e2e.sh
 docs/        demo.gif, INTERVIEW_GUIDE.md
 .github/workflows/ci.yml   docker-compose.yml   .env.example   LICENSE

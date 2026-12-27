@@ -33,3 +33,40 @@ docker run --rm -v "$PWD":/w:ro --network container:is-engine python:3.12-slim s
   'pip install -q onnxruntime==1.31.0 numpy pillow && python -B /w/benchmarks/bench.py http && python -B /w/benchmarks/bench.py ort'
 docker exec is-engine grep -E "VmRSS|VmHWM" /proc/1/status
 ```
+
+## Load test (gateway)
+
+`locustfile.py` sends `POST /api/v1/predict` through the whole stack: API-key check, rate limit, cache, engine call, one `request_log` row per request. Two scenarios, run one at a time:
+- **Cached:** the six reference PNGs, so after the first round every request is a cache hit. This measures the gateway's own cost.
+- **Uncached:** every request has new bytes, so every request reaches the C++ engine. To keep the client fast, it reuses 32 random 224x224 images and adds a PNG `tEXt` chunk with a counter: the gateway's cache key (SHA-256 of the bytes) changes, while the engine's decoder ignores the chunk. Checked: a tagged image gets `cached: false` and the same score as the plain one.
+
+Method: Apple M4 (10 cores, 16 GB), Docker VM with 10 CPUs and 7.75 GiB, engine with 2 intra-op threads. Locust 2.48 runs on the same laptop as one process, closed loop (no wait between requests). Each scenario gets a 10 s warm-up, then 60 s per user count. The key's rate limit is raised for the run (`compose.load.yml`), and that file's own project name keeps the test away from the normal stack's database. Before and after each run, `request_log` rows are counted.
+
+| Scenario | Users | Requests/s | p50 / p95 / p99 (ms) | Failed | Logged |
+|---|---|---|---|---|---|
+| Cached | 1 | 1,082 | 1 / 1 / 2 | 0 | 64,355 / 64,355 |
+| Cached | 4 | 1,995 | 2 / 3 / 4 | 0 | 118,547 / 118,547 |
+| Cached | 16 | 2,736 | 4 / 9 / 22 | 0 | 162,594 / 162,594 |
+| Cached | 32 | 1,991 | 9 / 38 / 99 | 0 | 117,756 / 117,756 |
+| Uncached | 1 | 19.3 | 45 / 82 / 150 | 0 | 1,147 / 1,147 |
+| Uncached | 4 | 38.9 | 99 / 130 / 160 | 0 | 2,315 / 2,315 |
+| Uncached | 16 | 38.2 | 200 / 480 / 5,000 | 71 × 504 | 2,447 / 2,447 |
+| Uncached | 32 | 41.0 | 210 / 5,000 / 5,100 | 298 × 504 | 2,561 / 2,561 |
+
+What it shows:
+- **The engine is the bottleneck,** at about 40 requests/s through the gateway. More users only add queueing: at 16 and 32 users some requests wait past the gateway's 5 s engine read timeout and fail with 504 `engine_timeout`. There is no queue limit or early 503, so overload shows up as slow failures.
+- **Telemetry kept up:** every request, failed ones included, has its `request_log` row, up to 2,736 requests/s.
+- **The client limits the cached numbers at 16 to 32 users.** A 30 s check at 32 users gave 2,784 requests/s with one locust process and 3,380 with four. The 32-user row above (1,991) is lower than that same setting later, so run-to-run spread at this level is large.
+- **Cache misses are not coalesced.** That 30 s check ran right after the uncached runs, which had pushed about 8,000 new images through the 1,000-entry cache. Its first 4 seconds had 23 × 504 on the six "cached" images: they were no longer cached, and concurrent misses for the same image each call the engine.
+
+Limits: one run per row, one laptop running both client and server, loopback networking, one model. Not a capacity figure for any real deployment.
+
+```bash
+python3 -m venv .venv-load && .venv-load/bin/pip install -r benchmarks/requirements-load.txt
+./scripts/init-env.sh
+docker compose -f docker-compose.yml -f benchmarks/compose.load.yml up -d --build --wait postgres engine gateway
+set -a; . ./.env; set +a
+.venv-load/bin/python benchmarks/run_load.py --users 1 4 16 32 --seconds 60
+docker compose -f docker-compose.yml -f benchmarks/compose.load.yml down -v
+```
+CI runs the image-helper tests (`benchmarks/test_locustfile.py`) and, inside `scripts/e2e.sh`, a 10 s smoke run with 2 uncached users that fails on any error.
