@@ -1,0 +1,8 @@
+# Load-test override: lifts the local key's rate limit so the limiter does not cap the measurement.
+#   docker compose -f docker-compose.yml -f benchmarks/compose.load.yml up -d --build --wait postgres engine gateway
+# Its own project name, so it gets fresh containers and volumes and never touches the normal stack's data.
+name: inferencestack-load
+services:
+  gateway:
+    environment:
+      GATEWAY_API_KEYS_0_REQUESTS_PER_MINUTE: "1000000"

@@ -7,3 +7,5 @@ data/
 *.onnx.data
 engine/build/
 .DS_Store
+benchmarks/results/
+.pytest_cache/
