@@ -13,6 +13,7 @@ RUN cmake -S /src/engine -B /build -DORT_ROOT=/opt/ort -DCMAKE_BUILD_TYPE=Releas
 
 FROM build AS test
 COPY model/artifacts /src/model/artifacts
+COPY model/artifacts_int8 /src/model/artifacts_int8
 COPY model/test_data /src/model/test_data
 ENV ENGINE_TEST_MODEL_DIR=/src/model
 WORKDIR /build
@@ -23,6 +24,8 @@ RUN useradd --system --no-create-home engine
 COPY --from=build /opt/ort/lib/libonnxruntime.so* /usr/local/lib/
 COPY --from=build /build/engine /usr/local/bin/engine
 COPY model/artifacts /app/model/artifacts
+# INT8 model (model/quantize_int8.py): ENGINE_MODEL_DIR=/app/model/artifacts_int8
+COPY model/artifacts_int8 /app/model/artifacts_int8
 RUN ldconfig
 ENV ENGINE_MODEL_DIR=/app/model/artifacts ENGINE_PORT=8081
 USER engine

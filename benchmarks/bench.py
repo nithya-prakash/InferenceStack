@@ -1,6 +1,6 @@
 """Latency/throughput benchmark. Modes (how each is run: benchmarks/README.md):
   torch  PyTorch scorer in-process (refits from data/mvtec with the same seed as build_model.py), 1 thread
-  ort    Python onnxruntime in-process, 1 intra-op thread
+  ort    Python onnxruntime in-process, 1 intra-op thread (--model picks the ONNX file, e.g. the INT8 one)
   http   POST a PNG to a running engine: client-side end-to-end AND the engine's own inference_ms
 Boundary for torch/ort: the model call only (input already decoded). Same input every call: model/test_data/png/noise_seed7.png.
 """
@@ -50,7 +50,7 @@ def load_input():
 def mode_ort(a):
     import onnxruntime as ort
     o = ort.SessionOptions(); o.intra_op_num_threads = 1
-    s = ort.InferenceSession(str(ROOT / "model/artifacts/padim_bottle.onnx"), o, providers=["CPUExecutionProvider"])
+    s = ort.InferenceSession(str(a.model), o, providers=["CPUExecutionProvider"])
     x = load_input()
     return {"ort_python": summarize(measure(lambda: s.run(["score"], {"image": x}), a.n, a.warmup)), "rss_mb_after": rss_mb()}
 
@@ -116,6 +116,7 @@ if __name__ == "__main__":
     p.add_argument("--warmup", type=int, default=30)
     p.add_argument("--host", default="127.0.0.1:8081")
     p.add_argument("--seconds", type=int, default=10)
+    p.add_argument("--model", type=Path, default=ROOT / "model/artifacts/padim_bottle.onnx", help="ort mode only")
     a = p.parse_args()
     fn = {"torch": mode_torch, "ort": mode_ort, "http": mode_http}[a.mode]
     print(json.dumps({"mode": a.mode, "platform": platform.platform(), "python": platform.python_version(),

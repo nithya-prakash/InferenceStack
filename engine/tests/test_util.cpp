@@ -34,4 +34,10 @@ const Model& shared_model() {
     return m;
 }
 
+const Model& shared_int8_model() {
+    static const Model m(model_dir() + "/artifacts_int8/padim_bottle.onnx", model_dir() + "/artifacts_int8/model_meta.json");
+    return m;
+}
+
 nlohmann::json reference() { return nlohmann::json::parse(read_file(model_dir() + "/test_data/reference.json")); }
+nlohmann::json reference_int8() { return nlohmann::json::parse(read_file(model_dir() + "/test_data/reference_int8.json")); }
