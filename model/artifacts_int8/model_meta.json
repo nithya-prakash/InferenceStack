@@ -1,0 +1,68 @@
+{
+ "model_version": "padim-bottle-v1-int8",
+ "onnx_sha256": "55ab15229503eddd0e31aa24afe2ab650ce4cf9aa82f25230e5a3c583a8937c4",
+ "category": "bottle",
+ "threshold": 18.26336669921875,
+ "input": {
+  "name": "image",
+  "dtype": "float32",
+  "layout": "NCHW",
+  "shape": [
+   "batch",
+   3,
+   224,
+   224
+  ],
+  "range": "0..255 raw pixels"
+ },
+ "output": {
+  "score": "float32 [batch], max Mahalanobis distance",
+  "heatmap": "float32 [batch,28,28]"
+ },
+ "quantization": {
+  "tool": "onnxruntime 1.31.0 quantize_static",
+  "format": "QDQ",
+  "weights": "int8, per output channel",
+  "activations": "int8",
+  "calibration": "Percentile 99.999",
+  "calibration_images": 167,
+  "quantized_ops": [
+   "Conv"
+  ],
+  "float32_ops": [
+   "/backbone/stem/stem.0/Conv",
+   "everything after the backbone"
+  ],
+  "quantized_convs": "14 of 15",
+  "float32_source": {
+   "model_version": "padim-bottle-v1",
+   "onnx_sha256": "f17fb2f8a49ef64bfa25a9818df9d69ef75b927370c5ed59dbeb3d90296f0f6e"
+  }
+ },
+ "split": {
+  "seed": 42,
+  "fit_and_calibration_good": 167,
+  "threshold_good": 42,
+  "test": "official MVTec test split"
+ },
+ "metrics_official_test_split": {
+  "image_auroc_onnx": 0.9896825396825397,
+  "tpr_at_threshold": 0.873015873015873,
+  "fpr_at_threshold": 0.0,
+  "test_images": 83,
+  "test_defective": 63
+ },
+ "compared_with_float32": {
+  "float32_image_auroc": 0.9873015873015873,
+  "float32_tpr": 0.8888888888888888,
+  "float32_fpr": 0.0,
+  "float32_threshold": 18.296588897705078,
+  "test_decisions_changed": 1,
+  "test_score_relative_diff_median": 0.012486089020967484,
+  "test_score_relative_diff_max": 0.05842479318380356,
+  "calibration_score_relative_diff_max": 0.08799228817224503,
+  "onnx_mb_float32": 24.18,
+  "onnx_mb_int8": 15.93
+ },
+ "license": "MVTec AD: CC BY-NC-SA 4.0 (non-commercial); see MODEL_CARD.md"
+}

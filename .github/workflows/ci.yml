@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   model:
-    name: Model artifact parity (ONNX vs Python reference)
+    name: Model artifact parity (float32 and INT8 ONNX vs Python reference)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
@@ -15,6 +15,7 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install -q numpy==2.5.3 onnxruntime==1.31.0 pillow==13.0.0
           .venv/bin/python model/test_parity.py
+          MODEL_VARIANT=int8 .venv/bin/python model/test_parity.py
   engine:
     name: C++ engine (build + GoogleTest in Docker)
     runs-on: ubuntu-24.04

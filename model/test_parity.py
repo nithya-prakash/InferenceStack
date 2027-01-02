@@ -1,8 +1,10 @@
 """Standalone tests: committed ONNX vs committed Python reference. No dataset or torch needed.
-Run: .venv/bin/python model/test_parity.py"""
+Run: .venv/bin/python model/test_parity.py                       (float32 model)
+     MODEL_VARIANT=int8 .venv/bin/python model/test_parity.py    (INT8 model from quantize_int8.py)"""
 import hashlib
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -15,9 +17,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 from prepare_image import decode_serving, prepare, to_png_bytes
 
 HERE = Path(__file__).resolve().parent
-ref = json.loads((HERE / "test_data/reference.json").read_text())
-meta = json.loads((HERE / "artifacts/model_meta.json").read_text())
-onnx_path = HERE / "artifacts/padim_bottle.onnx"
+VARIANT = os.environ.get("MODEL_VARIANT", "float32")
+ARTIFACTS, REFERENCE = {"float32": ("artifacts", "reference.json"), "int8": ("artifacts_int8", "reference_int8.json")}[VARIANT]
+ref = json.loads((HERE / "test_data" / REFERENCE).read_text())
+meta = json.loads((HERE / ARTIFACTS / "model_meta.json").read_text())
+onnx_path = HERE / ARTIFACTS / "padim_bottle.onnx"
 sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
 
 
@@ -85,4 +89,5 @@ if __name__ == "__main__":
     for t in tests:
         t()
         print("PASS", t.__name__)
-    print(f"max abs difference vs Python reference over {len(ref['cases'])} cases (scores and heatmaps): {max_abs_diff():.2e}")
+    print(f"{VARIANT}: max abs difference vs Python reference over {len(ref['cases'])} cases (scores and heatmaps): "
+          f"{max_abs_diff():.2e}")
