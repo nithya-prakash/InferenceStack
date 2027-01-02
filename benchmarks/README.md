@@ -34,6 +34,34 @@ docker run --rm -v "$PWD":/w:ro --network container:is-engine python:3.12-slim s
 docker exec is-engine grep -E "VmRSS|VmHWM" /proc/1/status
 ```
 
+## INT8 model
+
+Float32 (`model/artifacts`) against INT8 (`model/artifacts_int8`, made by `model/quantize_int8.py`), same machine and method as above, 3 runs of
+each. The engine was started with `ENGINE_MODEL_DIR` set to one model at a time. Other containers were running on the same Docker VM during all runs.
+
+| Where | What | Float32 median, runs 1/2/3 (ms) | INT8 median, runs 1/2/3 (ms) |
+|---|---|---|---|
+| Linux container | C++ engine `Run()` only | 58.9 / 58.9 / 59.2 (p95 61.7 / 66.0 / 97.1) | 23.3 / 23.4 / 23.6 (p95 23.8 / 24.9 / 24.3) |
+| Linux container | C++ engine HTTP end-to-end | 59.4 / 59.4 / 59.8 | 23.8 / 23.9 / 24.1 |
+| Linux container | Python onnxruntime (in-process) | 58.5 / 58.5 / 59.5 | 23.6 / 23.7 / 23.6 |
+| macOS host | Python onnxruntime (in-process) | 28.5 / 28.6 / 28.6 | 20.4 / 20.4 / 20.3 |
+
+Throughput (req/s), 1 client: float32 16.9 / 16.3 / 16.5, INT8 42.0 / 40.6 / 40.7. 4 clients: float32 43.5 / 42.7 / 39.8, INT8 117.8 / 96.1 / 106.5.
+Engine RSS after a run: float32 96 MB, INT8 84 MB. Model file: 24.2 MB vs 15.9 MB (the float32 statistics after the backbone stay float32).
+
+What it shows:
+- **2.5x faster in the Linux container, 1.4x on the macOS host,** for the same runtime and input. The host was already about 2x faster than the container for float32, so INT8 gains less there.
+- C++ and Python onnxruntime are still equal per call (23.4 vs 23.6 ms): the gain comes from the model, not from the language.
+- The engine's scores for the INT8 model equal the Python reference exactly on these 6 images (Linux arm64 vs macOS arm64).
+- Not shown: x86_64 (8-bit speed depends on the CPU's instructions), batch sizes above 1, more than one input image, accuracy on other categories.
+
+Reproduce (after the steps above, with `is-engine` built from this commit):
+```bash
+docker run -d --name is-engine-int8 -e ENGINE_MODEL_DIR=/app/model/artifacts_int8 is-engine
+docker run --rm -v "$PWD":/w:ro --network container:is-engine-int8 python:3.12-slim sh -c \
+  'pip install -q onnxruntime==1.31.0 numpy pillow && python -B /w/benchmarks/bench.py http && python -B /w/benchmarks/bench.py ort --model /w/model/artifacts_int8/padim_bottle.onnx'
+```
+
 ## Load test (gateway)
 
 `locustfile.py` sends `POST /api/v1/predict` through the whole stack: API-key check, rate limit, cache, engine call, one `request_log` row per request. Two scenarios, run one at a time:

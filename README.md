@@ -16,6 +16,7 @@
 - **Engine:** fail-fast startup (a failed model load never reports ready), header-level PNG validation, 1 MiB limit, thread-safe shared session.
 - **Gateway:** hashed API keys (constant-time compare), per-key rate limit, cache keyed on model version + image hash, timeouts mapped to 502/504, best-effort telemetry without keys or image bytes, and a per-key usage endpoint written in Kotlin.
 - **Measured:** the benchmark exposed a ~40 ms server stall (fixed) and showed C++ is not faster than Python ORT for the model itself.
+- **INT8:** an 8-bit version of the model makes the engine 2.5x faster in the Linux container (58.9 to 23.4 ms median) with the same AUROC; 1 of 83 test decisions changes.
 
 ## Results
 
@@ -27,7 +28,10 @@ Produced on 2026-10-09 by the scripts in the last column. The test split is MVTe
 | Recall / false-positive rate at threshold 18.30 | **0.889** (56/63) / **0.000** (0/20) | same | same |
 | AUROC over all 15 categories (Python only) | mean **0.886**, lowest 0.724 (pill) | 1,725 images | `model/evaluate_all.py`, [per-category table](docs/CATEGORY_RESULTS.md) |
 | ONNX vs PyTorch, max abs difference | 5.15e-05 (tolerance rtol 1e-4, atol 1e-3) | 6 synthetic images | `model/test_parity.py` |
-| C++ engine tests | 25/25 pass | 25 cases | `engine/Dockerfile --target test` |
+| INT8 model: AUROC / recall / false-positive rate (threshold 18.26) | **0.9897** / **0.873** (55/63) / **0.000** (0/20) | 83 images | `model/quantize_int8.py` |
+| INT8 vs float32 | 1 of 83 decisions changed; scores differ by 1.2% (median), 5.8% (largest) | same | same |
+| INT8 on x86_64 (emulated) vs arm64 | same 83 decisions; scores up to 1.2% apart (float32: within 1e-6) | 83 + 42 images | `MODEL_VARIANT=int8 python model/test_parity.py` |
+| C++ engine tests | 29/29 pass | 29 cases (4 for INT8) | `engine/Dockerfile --target test` |
 | Gateway tests (real engine + PostgreSQL) | 41/41 pass | 18 unit (13 Kotlin) + 23 integration (9 Kotlin) | `gateway/run-tests.sh` |
 | dbt build/tests; marts vs hand-computed values | 44/44 pass; 6/6 marts match | 16-row fixture | `analytics/scripts/verify.sh` |
 | Compose end-to-end | passed | full stack | `scripts/e2e.sh` |
@@ -45,6 +49,16 @@ Latency in ms (mean / median / p95 / p99), 300 timed calls after 30 warm-up, 1 t
 
 Engine throughput 16.9 req/s (1 client), 51.5 req/s (4 clients); RSS about 54 MB idle, 97 MB after load.
 
+Float32 vs INT8, same method, 3 runs each (ranges over the runs; [details](benchmarks/README.md#int8-model)):
+
+| What | Float32 | INT8 |
+|---|---|---|
+| C++ engine `Run()` median, Linux container (ms) | 58.9 to 59.2 | **23.3 to 23.6** |
+| C++ engine `Run()` p95 (ms) | 61.7 to 97.1 | 23.8 to 24.9 |
+| Engine throughput, 1 / 4 clients (req/s) | 16.3 to 16.9 / 39.8 to 43.5 | 40.6 to 42.0 / 96.1 to 117.8 |
+| Python ORT median, macOS host (ms) | 28.5 to 28.6 | 20.3 to 20.4 |
+| ONNX file / engine RSS after load | 24.2 MB / 96 MB | 15.9 MB / 84 MB |
+
 Gateway under load (locust, 60 s per row, closed loop, engine + gateway + PostgreSQL in Docker, single run; [method and limits](benchmarks/README.md#load-test-gateway)):
 
 | Scenario | Users | Requests/s | p50 / p95 / p99 (ms) | Failed | Logged to PostgreSQL |
@@ -58,8 +72,8 @@ The engine is the limit at about 40 requests/s. Past that, requests queue until 
 **Honest reading**
 - **Strong:** the full path is tested end to end and every number is reproducible with the listed commands. `bottle` is one of the better categories.
 - **Weak:** accuracy varies a lot by category (pill 0.724, screw 0.757, hazelnut 0.777); the conservative threshold rule gives low recall on many (cable 0.000, pill 0.064); the `bottle` threshold comes from 42 images.
-- **Cannot prove:** 83 images with 20 good ones do not show a true false-positive rate of 0. Parity tests show ONNX equals PyTorch, not that either is accurate. C++ is **not** faster than Python ORT for inference (58.8 vs 58.1 ms).
-- **Not measured:** benchmarks on x86_64 hardware; a load test from a separate client machine.
+- **Cannot prove:** 83 images with 20 good ones do not show a true false-positive rate of 0. Parity tests show ONNX equals PyTorch, not that either is accurate. C++ is **not** faster than Python ORT for inference (58.8 vs 58.1 ms). INT8's AUROC of 0.9897 is not better than 0.9873: that gap is 3 of the 1,260 defective-good pairs ranked differently.
+- **Not measured:** benchmarks on x86_64 hardware (INT8 speed depends on the CPU's 8-bit instructions); a load test from a separate client machine.
 
 ## Quickstart
 
@@ -107,6 +121,7 @@ Stack: Python 3.12 / PyTorch 2.14.1 / ONNX 1.23.2; C++17 / ONNX Runtime 1.31.0 /
 | Predict | `POST /api/v1/predict`, header `X-API-Key`, `Content-Type: image/png`, body = 224x224 8-bit RGB PNG (max 1 MiB) -> `{request_id, anomaly_score, is_anomalous, threshold, model_version, cached, engine_inference_ms}` |
 | Own usage | `GET /api/v1/usage?hours=24` (1 to 168), header `X-API-Key` -> the calling key's request counts, cache hit rate, errors by code, p50/p95 latency; written in Kotlin, details in [gateway/README.md](gateway/README.md) |
 | Prepare your own image | `python model/prepare_image.py in.jpg out.png` (needs Pillow) |
+| Serve the INT8 model | `ENGINE_MODEL_DIR=/app/model/artifacts_int8 docker compose up -d --wait`; responses then say `"model_version": "padim-bottle-v1-int8"`, so the gateway cache keeps the two apart |
 | Health | gateway `GET /health/live`, `GET /health/ready` (engine + database); engine `GET /health` |
 | Errors | `{"request_id","error":{"code","message"}}` with 400, 401, 413, 415, 422, 429, 502, 504 (table in [gateway/README.md](gateway/README.md)) |
 | Fill the dashboard | `python3 analytics/scripts/generate_traffic.py --requests 150 --mix success=60,cache_hit=30,invalid=10 --key "$GATEWAY_API_KEY"`, then `docker compose run --rm dbt build`. To replay real images: `python analytics/scripts/prepare_replay_images.py` (needs `data/mvtec/bottle`), then add `--image-dir data/replay` (each real image is sent once; once all are used, repeats are served from the cache) |
@@ -119,7 +134,7 @@ Stack: Python 3.12 / PyTorch 2.14.1 / ONNX 1.23.2; C++17 / ONNX Runtime 1.31.0 /
 |---|---|
 | Data | MVTec AD (not committed): `bottle` has 209 good training images and an official test split of 83 (20 good, 63 defective). |
 | Splits | seed 42: 167 images fit, 42 other good images calibrate the threshold (max score), the official test split is scored once. Other categories: calibration = 20% of training images. |
-| Reproduce | `python model/build_model.py` (`bottle`), `python model/evaluate_all.py` (all 15), `python model/test_parity.py` (needs only committed files) |
+| Reproduce | `python model/build_model.py` (`bottle`), `python model/evaluate_all.py` (all 15), `python model/quantize_int8.py` (INT8, needs `data/mvtec/bottle`), `python model/test_parity.py` (needs only committed files) |
 | Discarded | an earlier predictive-maintenance model (replaced before any serving code existed; in git history only); a first benchmark inflated by a missing TCP_NODELAY (fixed, re-measured); a first traffic run whose outage requests were served from cache (generator bug, fixed) |
 
 ## Feature status
@@ -127,6 +142,7 @@ Stack: Python 3.12 / PyTorch 2.14.1 / ONNX 1.23.2; C++17 / ONNX Runtime 1.31.0 /
 | Feature | Status |
 |---|---|
 | ONNX export with in-graph normalization, parity tests | implemented, tested |
+| INT8 model (ONNX Runtime static quantization), served by the same engine | implemented, tested, benchmarked on arm64 |
 | C++ `/health` and `/predict`, PNG validation, fail-fast load | implemented, tested |
 | Hashed API keys, per-key rate limit, cache with model-version invalidation | implemented, tested |
 | Timeouts, error mapping, request ids, PostgreSQL telemetry | implemented, tested |
@@ -149,7 +165,8 @@ The first scan found 50 HIGH or CRITICAL findings and no CodeQL alerts. Fixed: T
 ## Limitations
 
 - Served model covers one category; its test set is 83 images and its threshold uses 42 calibration images. Other categories are weaker (see Results); clean lab images only.
-- Single-run benchmarks on one arm64 laptop; no x86_64 benchmarks. The load test runs client and server on the same laptop. No decoder fuzzing. Trivy scans dependency files and Dockerfiles, not the built images.
+- INT8: the calibration settings and the threshold both come from the same 42 good images; recall drops from 0.889 to 0.873 (one defective image now passes). Its results differ slightly between CPUs (up to 1.2% between emulated x86_64 and arm64), so its tests allow 5%.
+- Single-run benchmarks on one arm64 laptop (the INT8 comparison: 3 runs each, with other containers running on the same VM); no x86_64 benchmarks. The load test runs client and server on the same laptop. No decoder fuzzing. Trivy scans dependency files and Dockerfiles, not the built images.
 - Gateway: API keys are bearer secrets and there is no TLS; rate limit and cache are per instance and reset on restart; a cache can serve old results after a model swap the gateway has not seen (until TTL); a failed telemetry insert loses that row.
 - Analytics: marts are full-refresh; traffic is simulated (real MVTec images replayed, no real users); the dashboard has no auth and Compose uses one database user.
 - Six known Spring CVEs remain (Spring Boot 3.5.16 and Spring 6.2.19 are the last open-source releases of their lines; fixes exist only in Spring Boot 4 / Spring 7). They show in GitHub's Security tab; the CI gate skips them via `.trivyignore.yaml` until 2027-03-31, then fails again.
@@ -158,7 +175,8 @@ The first scan found 50 HIGH or CRITICAL findings and no CodeQL alerts. Fixed: T
 ## Repository layout
 
 ```
-model/       scorer (padim.py), build_model.py, prepare_image.py, test_parity.py, MODEL_CARD.md, artifacts/ (ONNX + metadata), test_data/ (synthetic PNGs, reference.json)
+model/       scorer (padim.py), build_model.py, quantize_int8.py, prepare_image.py, test_parity.py, MODEL_CARD.md, artifacts/ (ONNX + metadata),
+             artifacts_int8/ (INT8 ONNX + metadata), test_data/ (synthetic PNGs, reference.json, reference_int8.json)
 engine/      C++17 engine: src/, include/, tests/ (GoogleTest), third_party/ (stb), CMakeLists.txt, Dockerfile
 gateway/     Spring Boot gateway: auth, ratelimit, cache, engine client, telemetry, web (Java); usage endpoint (Kotlin); tests; Flyway migrations; run-tests.sh
 analytics/   dbt_project/ (staging, marts, tests), dashboard/ (Streamlit), scripts/ (verify.sh, generate_traffic.py), tests/ (fixture, expected values)
@@ -172,7 +190,7 @@ docs/        demo.gif, INTERVIEW_GUIDE.md
 
 | Check | Command |
 |---|---|
-| Model parity | `python model/test_parity.py` |
+| Model parity | `python model/test_parity.py`, INT8: `MODEL_VARIANT=int8 python model/test_parity.py` |
 | C++ engine | `docker build -f engine/Dockerfile --target test -t t . && docker run --rm t` |
 | Gateway | `gateway/run-tests.sh` |
 | Analytics | `analytics/scripts/verify.sh` |
@@ -185,4 +203,4 @@ Serve more MVTec categories with per-category thresholds, add a shared rate limi
 
 ## License
 
-Code: [MIT](LICENSE). The trained model in `model/artifacts/` is derived from MVTec AD (CC BY-NC-SA 4.0): **non-commercial use only**. The ResNet18 ImageNet weights (torchvision `IMAGENET1K_V1`) are embedded in that file; torchvision's code is BSD-licensed, but its metadata states no license for the weights and the ImageNet data has its own terms. I have not verified those terms, so review them before any use beyond personal or portfolio purposes. See [model/MODEL_CARD.md](model/MODEL_CARD.md).
+Code: [MIT](LICENSE). The trained models in `model/artifacts/` and `model/artifacts_int8/` are derived from MVTec AD (CC BY-NC-SA 4.0): **non-commercial use only**. The ResNet18 ImageNet weights (torchvision `IMAGENET1K_V1`) are embedded in that file; torchvision's code is BSD-licensed, but its metadata states no license for the weights and the ImageNet data has its own terms. I have not verified those terms, so review them before any use beyond personal or portfolio purposes. See [model/MODEL_CARD.md](model/MODEL_CARD.md).

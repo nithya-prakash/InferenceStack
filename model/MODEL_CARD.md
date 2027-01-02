@@ -23,8 +23,19 @@ The engine never resizes (Pillow vs C++ resizers differ in pixels). PNG is lossl
 - Final evaluation on the official test split (63 defective, 20 good), used once, not for tuning: image AUROC 0.9873, TPR 0.889, FPR 0.000 at the threshold.
 - Parity tests (`test_parity.py`) prove ONNX == PyTorch; they say nothing about accuracy.
 
+## INT8 variant: padim-bottle-v1-int8
+`quantize_int8.py` makes `artifacts_int8/` with ONNX Runtime static quantization (QDQ, no retraining). Same contract, own threshold.
+- INT8: 14 of the 15 ResNet18 convolutions (weights per output channel, activations per tensor), calibrated on the 167 fit images
+  (99.999th percentile). Float32: the first convolution and everything after the backbone (the Mahalanobis step squares its inputs).
+- These settings agreed best with float32 on the 42 threshold images (largest score gap 8.8%, against 27.8% for plain MinMax); the test
+  split was scored only afterwards. Threshold: the max INT8 score on those 42 images, 18.26 (float32: 18.30).
+- Official test split: AUROC 0.9897, TPR 0.873, FPR 0.000; 1 of 83 decisions differs from float32. File 15.9 MB (float32 24.2 MB).
+- Not bit-identical across CPUs: emulated x86_64 (no AVX2) and arm64 scores differed by up to 1.2% on real images and 2.4% in one synthetic
+  heatmap, with the same 83 decisions (float32: within 1e-6). So the INT8 reference allows 5% (`reference_int8.json`). The C++ engine on
+  Linux arm64 gives exactly the Python scores. Re-running `quantize_int8.py` rebuilds a byte-identical file.
+
 ## Limitations
-One category, small test set (83 images; the threshold depends on 42 samples), clean lab images, CPU float32 only, no heatmap blur,
+One category, small test set (83 images; the threshold depends on 42 samples), clean lab images, CPU only, no heatmap blur,
 no robustness testing. Not suitable for real inspection decisions.
 
 ## License and attribution
@@ -35,4 +46,5 @@ The dataset itself is not in this repo; committed test images are synthetic. The
 
 ## Reproduce
 `python model/build_model.py` (needs `data/mvtec/bottle`), then `python model/test_parity.py` (needs only the committed files).
+INT8: `python model/quantize_int8.py` (needs the float32 model and `data/mvtec/bottle`), then `MODEL_VARIANT=int8 python model/test_parity.py`.
 Pinned versions: `model/requirements.txt`.
