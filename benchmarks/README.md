@@ -97,4 +97,4 @@ set -a; . ./.env; set +a
 .venv-load/bin/python benchmarks/run_load.py --users 1 4 16 32 --seconds 60
 docker compose -f docker-compose.yml -f benchmarks/compose.load.yml down -v
 ```
-CI runs the image-helper tests (`benchmarks/test_locustfile.py`) and, inside `scripts/e2e.sh`, a 10 s smoke run with 2 uncached users that fails on any error.
+CI runs the image-helper tests (`benchmarks/test_locustfile.py`) and, inside `scripts/e2e.sh`, a 10 s smoke run with 2 uncached users, each paced to at most 10 requests/s (`LOAD_TEST_RPS_PER_USER`, so it stays under the key's rate limit on any machine), that fails on any error.

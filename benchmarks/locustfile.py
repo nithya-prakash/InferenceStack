@@ -11,6 +11,9 @@ from spending its CPU on PNG encoding.
 
     GATEWAY_API_KEY=... locust -f benchmarks/locustfile.py --headless -H http://localhost:8080 \\
         -u 16 -r 16 -t 60s UncachedUser
+
+Users run a closed loop by default. LOAD_TEST_RPS_PER_USER=N caps each user at N requests per second instead
+(the CI smoke run uses it, so how many requests it sends does not depend on how fast the machine is).
 """
 
 import io
@@ -21,7 +24,7 @@ import struct
 import zlib
 from pathlib import Path
 
-from locust import FastHttpUser, constant, task
+from locust import FastHttpUser, constant, constant_throughput, task
 
 SIZE = 224
 REFERENCE_PNGS = sorted((Path(__file__).resolve().parents[1] / "model/test_data/png").glob("*.png"))
@@ -57,9 +60,20 @@ def unique_png() -> bytes:
     return with_text_chunk(_bases[n % len(_bases)], f"{os.getpid()}-{n}")
 
 
+def pacing():
+    """Closed loop (each user sends its next request as soon as one returns) unless LOAD_TEST_RPS_PER_USER is set."""
+    value = os.environ.get("LOAD_TEST_RPS_PER_USER", "")
+    if not value:
+        return constant(0)
+    rps = float(value)
+    if not rps > 0:
+        raise ValueError(f"LOAD_TEST_RPS_PER_USER must be a positive number, got {value!r}")
+    return constant_throughput(rps)
+
+
 class _PredictUser(FastHttpUser):
     abstract = True
-    wait_time = constant(0)  # closed loop: each user sends its next request as soon as one returns
+    wait_time = pacing()
 
     def predict(self, body: bytes, name: str) -> None:
         headers = {"Content-Type": "image/png", "X-API-Key": os.environ["GATEWAY_API_KEY"]}
